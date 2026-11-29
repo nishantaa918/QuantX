@@ -19,9 +19,21 @@ export function calculatePortfolioEquity({ cash, holdings, price } = {}) {
 export function rebalancePortfolio({ cash, holdings, price, targetExposure } = {}) {
   const equity = calculatePortfolioEquity({ cash, holdings, price });
   if (!Number.isFinite(equity) || !Number.isFinite(targetExposure) || targetExposure < 0 || targetExposure > 1) return null;
-  const nextHoldings = equity * targetExposure / price;
-  const nextCash = equity - nextHoldings * price;
-  return { cash: Math.max(0, nextCash), holdings: nextHoldings, equity };
+  let nextHoldings = equity * targetExposure / price;
+  let nextCash = equity - nextHoldings * price;
+
+  // Floating-point division can make a fully invested position exceed equity
+  // by a fraction of a cent (or less at small scales). Correct only a tiny
+  // negative cash residue; never discard a small positive cash balance.
+  const roundingTolerance = Number.EPSILON * Math.max(1, Math.abs(equity)) * 4;
+  if (nextCash < 0) {
+    if (nextCash < -roundingTolerance) return null;
+    nextHoldings = Math.max(0, nextHoldings + nextCash / price);
+    nextCash = equity - nextHoldings * price;
+    if (nextCash < 0) return null;
+  }
+
+  return { cash: nextCash, holdings: nextHoldings, equity };
 }
 
 export function createSyntheticSimulation({
@@ -107,8 +119,8 @@ export function createSimulationController({
   intervalMs = 1000,
   onUpdate = () => {},
   onState = () => {},
-  schedule = (callback, delay) => window.setInterval(callback, delay),
-  cancel = (timer) => window.clearInterval(timer),
+  schedule = (callback, delay) => globalThis.setInterval(callback, delay),
+  cancel = (timer) => globalThis.clearInterval(timer),
 } = {}) {
   if (!engine) throw new TypeError('A simulation engine is required.');
   let timer = null;
