@@ -148,3 +148,50 @@ test('engine and chart history remain bounded to their separate limits', () => {
   }
   assert.equal(engine.getState().history.length, 600);
 });
+
+test('repeated full-exposure rebalancing preserves equity when floating-point cash residue occurs', () => {
+  const initial = {
+    cash: 974_061_938_435.755,
+    holdings: 43_206_948.19952992,
+    price: 0.0024516819178173927,
+  };
+  const initialEquity = calculatePortfolioEquity(initial);
+  let portfolio = { cash: initial.cash, holdings: initial.holdings };
+
+  for (let index = 0; index < 10_000; index += 1) {
+    const result = rebalancePortfolio({ ...portfolio, price: initial.price, targetExposure: 1 });
+    assert.ok(result, `rebalance ${index + 1} should remain valid`);
+    assert.ok(result.cash >= 0, `rebalance ${index + 1} must not create negative cash`);
+    portfolio = result;
+  }
+
+  assert.equal(calculatePortfolioEquity({ ...portfolio, price: initial.price }), initialEquity);
+  assert.ok(portfolio.cash > 0, 'rounding correction should retain the tiny positive cash residue');
+});
+
+test('simulation controller uses platform timers by default in Node', async () => {
+  const engine = createSyntheticSimulation({ seed: 17, strategy: compactStrategy });
+  let controller;
+  const firstUpdate = new Promise((resolve, reject) => {
+    const timeout = globalThis.setTimeout(() => {
+      controller?.dispose();
+      reject(new Error('Default simulation timer did not produce an update.'));
+    }, 500);
+
+    controller = createSimulationController({
+      engine,
+      intervalMs: 5,
+      onUpdate: (snapshot) => {
+        globalThis.clearTimeout(timeout);
+        controller.pause();
+        resolve(snapshot);
+      },
+    });
+    controller.start();
+  });
+
+  const snapshot = await firstUpdate;
+  assert.equal(snapshot.tick, 1);
+  assert.equal(controller.getState().running, false);
+  controller.dispose();
+});
