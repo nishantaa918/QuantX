@@ -56,6 +56,8 @@ export function createReplayController({
     if (timer !== null) return true;
     if (index >= length - 1) restart();
     timer = schedule(() => {
+      // clearInterval cannot cancel a callback that is already queued.
+      if (disposed || timer === null) return;
       if (index >= length - 1) {
         pause();
         return;
