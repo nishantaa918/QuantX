@@ -12,6 +12,7 @@ export function createReplayController({
   const playable = Boolean(available) && validLength && Number.isInteger(firstPlayableIndex) && firstPlayableIndex >= 0 && firstPlayableIndex < length;
   let index = playable ? firstPlayableIndex : 0;
   let timer = null;
+  let timerGeneration = 0;
   let disposed = false;
 
   function publish() {
@@ -31,6 +32,7 @@ export function createReplayController({
       cancel(timer);
       timer = null;
     }
+    timerGeneration += 1;
     publishState();
     return getState();
   }
@@ -55,9 +57,10 @@ export function createReplayController({
     if (!playable || disposed) return false;
     if (timer !== null) return true;
     if (index >= length - 1) restart();
+    const generation = ++timerGeneration;
     timer = schedule(() => {
       // clearInterval cannot cancel a callback that is already queued.
-      if (disposed || timer === null) return;
+      if (disposed || timer === null || generation !== timerGeneration) return;
       if (index >= length - 1) {
         pause();
         return;
