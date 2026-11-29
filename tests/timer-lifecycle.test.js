@@ -181,3 +181,32 @@ test('replay dispose is idempotent and cancels only the single live timer', () =
   assert.equal(timers.log.cancelled, 1);
   assert.equal(timers.active.size, 0);
 });
+
+
+test('replay restart after pause resets to the first playable frame', () => {
+  const timers = fakeTimers();
+  const controller = createReplayController({ length: 5, firstPlayableIndex: 1, schedule: timers.schedule, cancel: timers.cancel });
+  controller.play();
+  timers.tick();
+  controller.pause();
+  assert.equal(controller.getState().index, 2);
+  assert.equal(controller.restart(), true);
+  assert.equal(controller.getState().index, 1);
+  assert.equal(controller.getState().playing, false);
+  controller.play();
+  assert.equal(timers.log.scheduled, 2);
+  assert.equal(timers.active.size, 1);
+});
+
+test('replay callback queued before dispose is a no-op', () => {
+  const timers = fakeTimers();
+  const steps = [];
+  const controller = createReplayController({ length: 5, onStep: (i) => steps.push(i), schedule: timers.schedule, cancel: timers.cancel });
+  controller.play();
+  const staleCallback = [...timers.active.values()][0];
+  const before = controller.getState().index;
+  controller.dispose();
+  staleCallback();
+  assert.equal(controller.getState().index, before);
+  assert.deepEqual(steps, [0]);
+});
